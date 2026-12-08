@@ -93,6 +93,13 @@
   <div class="caixa" id="caixaVoz">
     <label class="check"><input type="checkbox" id="voz" checked>
       <span>Mudar de página com a voz: <b>NEXT</b> (ou <b>BACK</b> para voltar)</span></label>
+    <label>Reconhecer a voz em
+      <select id="lingua" style="background:#262626;color:#eee;border:1px solid #333;border-radius:8px;padding:10px;font-size:16px">
+        <option value="en-US">Inglês (recomendado para "NEXT")</option>
+        <option value="pt-PT">Português de Portugal</option>
+        <option value="pt-BR">Português do Brasil</option>
+      </select>
+    </label>
     <button type="button" id="testarVoz">🎤 Testar a voz</button>
     <div id="ouvido">Carrega em "Testar a voz" e diz NEXT.</div>
   </div>
@@ -119,7 +126,8 @@
   <div class="dicas">
     <b>Durante a gravação:</b> toca no ecrã para passar à página seguinte
     (no modo a rolar, tocar pausa o texto). Toca no lado esquerdo do ecrã para voltar atrás.
-    O botão ■ termina, e depois aparece o botão para guardar o vídeo nas Fotos.<br>
+    O botão ■ termina, e depois aparece o botão para guardar o vídeo nas Fotos.
+    Também funciona com um comando Bluetooth (passador de slides ou pedal).<br>
     <b>Dica:</b> no Safari, carrega em Partilhar → "Adicionar ao ecrã principal" para teres um ícone como uma app.
   </div>
 </section>
@@ -142,7 +150,8 @@
 {
 const $ = id => document.getElementById(id);
 const CHAVE = 'teleprompter-iphone-v1';
-const campos = ['texto', 'modo', 'lado', 'vel', 'fonte', 'voz', 'gravar', 'contar', 'espCam'];
+const campos = ['texto', 'modo', 'lado', 'vel', 'fonte', 'voz', 'lingua', 'gravar', 'contar', 'espCam'];
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const estado = { modo: 'paginas', lado: 'user' };   // modo e lado não são campos de formulário
 
 let stream = null, gravador = null, pedacos = [], mime = '', videoFinal = null;
@@ -300,14 +309,17 @@ function criarReconhecedor(ao) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { ao.erro('Este navegador não tem reconhecimento de voz. Usa o Safari atualizado.'); return null; }
   const r = new SR();
-  r.lang = 'en-US'; r.continuous = true; r.interimResults = true;
+  r.lang = $('lingua').value || 'en-US';
+  r.continuous = !IOS;          // no iPhone funciona melhor a ouvir frase a frase e voltar a ligar
+  r.interimResults = true;
   let contados = {}, vivo = true, reinicios = 0;
+  r.onaudiostart = () => ao.estado && ao.estado('microfone ligado — fala agora');
   r.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript.toLowerCase();
+      const t = e.results[i][0].transcript.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
       ao.ouvir(t);
-      const nN = (t.match(/\b(next|nexed|necks|nex|nekst|nest|nexus)\b/g) || []).length;
-      const nB = (t.match(/\b(back|bac|bak)\b/g) || []).length;
+      const nN = (t.match(/\b(next|nexed|necks|nex|nekst|nest|nexus|nexte|nextes|neste|nexo|nekste|nequis|neques|necs|nects)\b/g) || []).length;
+      const nB = (t.match(/\b(back|bac|bak|beque|bek|beck)\b/g) || []).length;
       const c = contados[i] || (contados[i] = { n: 0, b: 0 });
       if (nN > c.n) { c.n = nN; ao.comando(1, 'NEXT'); }
       if (nB > c.b) { c.b = nB; ao.comando(-1, 'BACK'); }
@@ -315,7 +327,10 @@ function criarReconhecedor(ao) {
   };
   r.onerror = e => {
     if (e.error === 'no-speech' || e.error === 'aborted') return;
-    vivo = false; ao.erro(ERROS_VOZ[e.error] || 'Erro na voz: ' + e.error);
+    if (e.error === 'language-not-supported' && r.lang !== 'pt-PT') {
+      ao.erro('O iPhone não reconhece voz em ' + r.lang + '. Escolhe "Português" em "Reconhecer a voz em" e tenta outra vez.');
+    } else ao.erro(ERROS_VOZ[e.error] || 'Erro na voz: ' + e.error);
+    vivo = false;
   };
   r.onend = () => {                       // o iPhone desliga o reconhecimento de vez em quando: voltar a ligar
     if (!vivo || ++reinicios > 200) return;
@@ -327,12 +342,24 @@ function criarReconhecedor(ao) {
   return r;
 }
 let teste = null, reconhecedor = null, ultimoCmd = 0;
-function pararTeste() { if (teste) teste.parar(); teste = null; $('testarVoz').classList.remove('aOuvir'); $('testarVoz').textContent = '🎤 Testar a voz'; }
+function pararTeste() {
+  const estava = !!teste;
+  if (teste) teste.parar(); teste = null;
+  $('testarVoz').classList.remove('aOuvir'); $('testarVoz').textContent = '🎤 Testar a voz';
+  if (estava && !ativo && !stream) setTimeout(abrirCamara, 300);   // voltar a ligar a câmara depois do teste
+}
 $('testarVoz').onclick = () => {
   if (teste) return pararTeste();
-  const o = $('ouvido'); o.className = ''; o.textContent = 'A ouvir… diz NEXT.';
+  const o = $('ouvido'); o.className = '';
+  // No iPhone, o microfone da câmara pode impedir a voz de funcionar: largá-lo durante o teste.
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  o.textContent = 'A ligar o reconhecimento… (' + $('lingua').value + ')';
+  let ouviuAlgo = false;
+  setTimeout(() => { if (teste && !ouviuAlgo && !o.classList.contains('mau'))
+    o.textContent = 'Ainda não ouvi nada. Confirma que o Ditado está ligado (Definições → Geral → Teclado → Ativar Ditado) e experimenta outra língua em "Reconhecer a voz em".'; }, 8000);
   teste = criarReconhecedor({
-    ouvir: t => { if (!o.classList.contains('ok')) o.textContent = 'Ouvi: "' + t + '"'; },
+    estado: msg => { if (!ouviuAlgo) o.textContent = '🎤 ' + msg + '… diz NEXT.'; },
+    ouvir: t => { ouviuAlgo = true; if (!o.classList.contains('ok')) o.textContent = 'Ouvi: "' + t + '"'; },
     comando: (d, nome) => { o.className = 'ok'; o.textContent = '✔ Percebi ' + nome + '! A voz está a funcionar.'; setTimeout(() => o.className = '', 2500); },
     erro: msg => { o.className = 'mau'; o.textContent = msg; pararTeste(); }
   });
@@ -342,7 +369,7 @@ function estadoVoz(txt, cor) { const v = $('vozEstado'); v.hidden = !txt; v.text
 function ligarVoz() {
   pararTeste();
   reconhecedor = criarReconhecedor({
-    ouvir: () => {},
+    ouvir: t => { if (Date.now() - ultimoCmd > 1000) estadoVoz('🎤 "' + t.slice(-22) + '"'); },
     comando: (d, nome) => {
       if (Date.now() - ultimoCmd < 1200) return;
       ultimoCmd = Date.now(); irPagina(pagina + d);
@@ -408,6 +435,15 @@ $('palco').addEventListener('click', e => {
   else definirPausa(!pausa);
 });
 window.addEventListener('resize', () => { if (ativo) preparar(); });
+// Comando Bluetooth (passador de slides, pedal ou teclado): avança e recua as páginas
+document.addEventListener('keydown', e => {
+  if (!ativo) return;
+  if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) avancar(1);
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) avancar(-1);
+  else if (e.key === 'Escape') terminar();
+  else return;
+  e.preventDefault();
+});
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && ativo && !wakeLock) {
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
