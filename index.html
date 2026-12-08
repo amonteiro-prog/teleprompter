@@ -138,7 +138,8 @@
     <b>Durante a gravação:</b> toca no ecrã para passar à página seguinte
     (no modo a rolar, tocar pausa o texto). Toca no lado esquerdo do ecrã para voltar atrás.
     Durante a gravação o ecrã mostra só o texto: para ver os botões (■ Terminar, ◀ ▶),
-    toca no ecrã sem largar durante 1 segundo.
+    toca no ecrã sem largar durante 1 segundo. Arrasta o dedo para cima ou para baixo
+    para mover o texto à mão.
     O botão ■ termina, e depois aparece o botão para guardar o vídeo nas Fotos.
     Também funciona com um comando Bluetooth (passador de slides ou pedal).<br>
     <b>Dica:</b> no Safari, carrega em Partilhar → "Adicionar ao ecrã principal" para teres um ícone como uma app.
@@ -242,32 +243,79 @@ async function abrirCamara() {
 
 /* ---------- texto e páginas ---------- */
 const escapar = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// cada frase fica numa <span class="fr">, para as páginas começarem sempre no início de uma frase
+function frases(linha) {
+  return (linha.match(/[^.!?…]+[.!?…]+["»”')\]]*\s*|[^.!?…]+$/g) || [linha])
+    .map(f => '<span class="fr">' + escapar(f) + '</span>').join('');
+}
 function montarTexto() {
   $('rolo').innerHTML = $('texto').value.trim().split(/\n\s*\n/)
-    .map(p => '<p>' + escapar(p.trim()).replace(/\n/g, '<br>') + '</p>').join('');
+    .map(p => '<p>' + p.trim().split('\n').map(frases).join('<br>') + '</p>').join('');
 }
-function conteudoPx() { return $('rolo').scrollHeight - window.innerHeight - linhaPx; }
+let mapa = [], fimTexto = 0, alturaJanela = 0, inicios = [0], historico = [];
+function medirFrases() {             // posição (início e fim) de cada frase, em linhas da grelha
+  const base = $('rolo').getBoundingClientRect().top;
+  const linhaDe = r => Math.floor((r.top + r.height / 2 - base) / linhaPx) * linhaPx;
+  mapa = [...document.querySelectorAll('#rolo .fr')].map(s => {
+    const rs = [...s.getClientRects()].filter(r => r.width > 0);
+    if (!rs.length) return null;
+    return { ini: linhaDe(rs[0]), fim: linhaDe(rs[rs.length - 1]) + linhaPx };
+  }).filter(Boolean);
+  fimTexto = mapa.length ? mapa[mapa.length - 1].fim : 0;
+}
+function proxima(topo) {              // onde começa a página a seguir à que começa em "topo"
+  const baixo = topo + alturaJanela;
+  if (fimTexto <= baixo + 1) return null;                      // já se vê o fim do texto
+  const cortada = mapa.find(m => m.fim > baixo + 1);           // primeira frase que não cabe inteira
+  let n = cortada ? cortada.ini : baixo;
+  if (n <= topo + 1) n = topo + alturaJanela - linhaPx;        // frase maior que a página: repetir uma linha
+  // não começar numa linha em branco (espaço entre parágrafos)
+  const seguinte = mapa.find(m => m.ini >= n);
+  if (seguinte && !mapa.some(m => m.ini <= n && m.fim > n)) n = seguinte.ini;
+  return n;
+}
+function conteudoPx() { return Math.max(0, fimTexto - linhaPx); }
 function preparar() {
   linhaPx = $('fonte').value * 1.45;
   const topo = $('janela').getBoundingClientRect().top;
   const livre = window.innerHeight - topo - 100;            // deixa espaço para os botões de baixo
   const linhas = Math.max(2, Math.floor(Math.min(livre, window.innerHeight * 0.62) / linhaPx));
-  $('janela').style.height = (linhas * linhaPx) + 'px';
-  passoPag = (linhas - 1) * linhaPx;                         // a última linha passa a ser a primeira
-  totalPag = Math.max(1, 1 + Math.ceil(Math.max(0, conteudoPx() - linhas * linhaPx) / passoPag));
-  if (emPaginas()) irPagina(pagina);
+  alturaJanela = linhas * linhaPx;
+  $('janela').style.height = alturaJanela + 'px';
+  medirFrases();
+  inicios = [0];
+  for (let p = proxima(0), i = 0; p !== null && i < 2000; p = proxima(p), i++) inicios.push(p);
+  totalPag = inicios.length;
+  historico = [];
+  if (emPaginas()) mostrarPagina();
 }
 function desenhar() { $('rolo').style.transform = `translateY(${-pos}px)`; }
-function irPagina(n) {
-  pagina = Math.min(Math.max(0, n), totalPag - 1);
-  pos = pagina * passoPag; desenhar();
+function mostrarPagina() {
+  pagina = Math.max(0, inicios.filter(v => v <= pos + 1).length - 1);
   $('pagina').hidden = false; $('pagina').textContent = `Página ${pagina + 1} de ${totalPag}`;
 }
-function avancar(d) {
-  if (emPaginas()) irPagina(pagina + d);
-  else { pos = Math.min(Math.max(0, pos + d * linhaPx * 2), Math.max(0, conteudoPx())); desenhar(); }
+function irPagina(n) {               // ir diretamente para a página n (0 = início)
+  historico = [];
+  pos = inicios[Math.min(Math.max(0, n), totalPag - 1)]; desenhar(); mostrarPagina();
 }
-function definirPausa(v) { pausa = v; $('pagina').hidden = !v; if (v) $('pagina').textContent = 'PAUSA'; }
+function avancar(d) {
+  if (emPaginas()) {
+    if (d > 0) {
+      const p = proxima(pos);
+      if (p === null) return;
+      historico.push(pos); pos = p;
+    } else {
+      // voltar exatamente ao sítio de onde se veio; sem histórico, à página anterior
+      pos = historico.length ? historico.pop() : (inicios.filter(v => v < pos - 1).pop() ?? 0);
+    }
+    desenhar(); mostrarPagina();
+  } else { pos = Math.min(Math.max(0, pos + d * linhaPx * 2), conteudoPx()); desenhar(); }
+}
+function moverDedo(dy) {             // arrastar o texto com o dedo
+  pos = Math.min(Math.max(0, pos - dy), conteudoPx());
+  desenhar();
+  if (emPaginas()) { historico = []; mostrarPagina(); }
+}function definirPausa(v) { pausa = v; $('pagina').hidden = !v; if (v) $('pagina').textContent = 'PAUSA'; }
 function passo(agora) {
   if (!ativo) return;
   const dt = Math.min(0.1, (agora - ultimo) / 1000); ultimo = agora;
@@ -397,7 +445,7 @@ function ligarVoz() {
     ouvir: t => { if (Date.now() - ultimoCmd > 1000) estadoVoz('🎤 "' + t.slice(-22) + '"'); },
     comando: (d, nome) => {
       if (Date.now() - ultimoCmd < 1200) return;
-      ultimoCmd = Date.now(); irPagina(pagina + d);
+      ultimoCmd = Date.now(); avancar(d);
       estadoVoz('🎤 ' + nome + ' ✔', '#15803d');
       setTimeout(() => { if (reconhecedor) estadoVoz('🎤 diz NEXT'); }, 900);
     },
@@ -461,16 +509,23 @@ function mostrarControlos() {
   clearTimeout(esconder);
   esconder = setTimeout(() => { if (ativo) $('palco').classList.add('limpo'); }, 4000);
 }
+let dedoY0 = null, dedoY = 0, arrastou = false;
 $('palco').addEventListener('pointerdown', e => {
   if ($('barra').contains(e.target)) { mostrarControlos(); return; }
-  foiLongo = false;
-  toqueLongo = setTimeout(() => { foiLongo = true; mostrarControlos(); }, 800);
+  foiLongo = false; arrastou = false; dedoY0 = dedoY = e.clientY;
+  toqueLongo = setTimeout(() => { if (!arrastou) { foiLongo = true; mostrarControlos(); } }, 800);
 });
-['pointerup', 'pointercancel', 'pointermove'].forEach(ev =>
-  $('palco').addEventListener(ev, e => { if (ev !== 'pointermove' || Math.abs(e.movementY) > 8) clearTimeout(toqueLongo); }));
+$('palco').addEventListener('pointermove', e => {
+  if (dedoY0 === null || !ativo) return;
+  if (!arrastou && Math.abs(e.clientY - dedoY0) > 10) { arrastou = true; clearTimeout(toqueLongo); }
+  if (arrastou) { moverDedo(e.clientY - dedoY); dedoY = e.clientY; }
+});
+['pointerup', 'pointercancel'].forEach(ev =>
+  $('palco').addEventListener(ev, () => { clearTimeout(toqueLongo); dedoY0 = null; }));
 $('palco').addEventListener('contextmenu', e => e.preventDefault());
 $('palco').addEventListener('click', e => {
   if (foiLongo) { foiLongo = false; return; }      // o toque longo só mostra os botões
+  if (arrastou) { arrastou = false; return; }      // arrastar o texto não muda de página
   if (!ativo || $('barra').contains(e.target)) return;
   const esquerda = e.clientX < window.innerWidth * 0.25;
   if (emPaginas() || esquerda) avancar(esquerda ? -1 : 1);
