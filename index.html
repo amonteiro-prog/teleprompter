@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Teleprompter">
+<meta name="theme-color" content="#111111">
+<title>Teleprompter</title>
+<style>
+  :root { --fonte: 30px; --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: #111; color: #eee; font-family: -apple-system, system-ui, sans-serif; }
+  body { overscroll-behavior: none; }
+  button { font: inherit; cursor: pointer; }
+
+  /* ---------- preparação ---------- */
+  #setup { padding: calc(var(--st) + 14px) 16px calc(var(--sb) + 24px); display: flex; flex-direction: column; gap: 14px;
+    max-width: 560px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 24px; }
+  #texto { width: 100%; height: 32vh; background: #1c1c1c; color: #eee; border: 1px solid #333;
+    border-radius: 12px; padding: 12px; font-size: 16px; line-height: 1.45; resize: vertical; }
+  .info { color: #888; font-size: 13px; margin-top: -8px; }
+  .modos, .lados { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .modos button, .lados button { background: #262626; color: #ccc; border: 2px solid #333; border-radius: 12px;
+    padding: 12px 6px; font-size: 15px; font-weight: 600; min-height: 48px; }
+  .ativo { background: #1e3a8a !important; color: #fff !important; border-color: #3b82f6 !important; }
+  .caixa { background: #1c1c1c; border: 1px solid #333; border-radius: 12px; padding: 12px;
+    display: flex; flex-direction: column; gap: 10px; }
+  .caixa button { background: #333; color: #fff; border: 0; border-radius: 10px; padding: 12px; min-height: 44px; }
+  .caixa button.aOuvir { background: #15803d; }
+  #ouvido { font-size: 14px; color: #aaa; }
+  #ouvido.ok { color: #86efac; font-weight: 600; }
+  #ouvido.mau { color: #f87171; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: #aaa; }
+  label.check { flex-direction: row; align-items: center; gap: 10px; color: #ddd; font-size: 15px; }
+  label.check input { width: 22px; height: 22px; flex: none; }
+  input[type=range] { width: 100%; height: 28px; }
+  .valor { float: right; color: #eee; }
+  #preview { width: 120px; aspect-ratio: 9/16; object-fit: cover; border-radius: 12px; background: #000;
+    transform: scaleX(-1); align-self: center; }
+  #preview.normal, #cam.normal { transform: none; }
+  #iniciar { background: #dc2626; color: #fff; border: 0; border-radius: 14px; padding: 16px;
+    font-size: 19px; font-weight: 700; min-height: 56px; }
+  #erro { color: #f87171; font-size: 14px; }
+  #resultado { background: #14532d; border-radius: 12px; padding: 14px; font-size: 15px;
+    display: flex; flex-direction: column; gap: 10px; }
+  #resultado button { background: #16a34a; color: #fff; border: 0; border-radius: 10px; padding: 14px;
+    font-size: 17px; font-weight: 700; }
+  .dicas { font-size: 13px; color: #888; line-height: 1.6; }
+
+  /* ---------- palco ---------- */
+  #palco { position: fixed; inset: 0; background: #000; overflow: hidden; touch-action: none; }
+  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  #sombra { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+  #janela { position: absolute; left: 0; right: 0; top: calc(var(--st) + 44px); overflow: hidden; }
+  #palco.rolar #janela { -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
+                                 mask-image: linear-gradient(to bottom, #000 80%, transparent); }
+  #rolo { padding: 0 18px 100vh; font-size: var(--fonte); line-height: 1.45; font-weight: 600;
+    text-shadow: 0 2px 6px rgba(0,0,0,.9); will-change: transform; }
+  #rolo p { margin: 0 0 1.45em; }
+  #topo { position: absolute; top: calc(var(--st) + 8px); left: 10px; right: 10px; display: flex;
+    justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; pointer-events: none; }
+  #topo span { background: rgba(20,20,20,.75); padding: 4px 9px; border-radius: 8px; }
+  #rec { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  #rec::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: pisca 1s infinite; }
+  #rec.off::before { background: #666; animation: none; }
+  @keyframes pisca { 50% { opacity: .2; } }
+  #barra { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 14px); display: flex;
+    justify-content: center; gap: 12px; }
+  #barra button { background: rgba(40,40,40,.85); color: #fff; border: 0; border-radius: 999px;
+    min-width: 60px; height: 52px; padding: 0 16px; font-size: 18px; }
+  #barra button.parar { background: #dc2626; }
+  #contagem { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 40vw; font-weight: 700; text-shadow: 0 0 40px #000; pointer-events: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<section id="setup">
+  <h1>Teleprompter</h1>
+  <textarea id="texto" placeholder="Cola aqui o teu texto…&#10;&#10;Deixa uma linha em branco entre parágrafos."></textarea>
+  <div class="info" id="contador">0 palavras</div>
+
+  <div class="modos">
+    <button type="button" data-modo="rolar">📜 Texto a rolar</button>
+    <button type="button" data-modo="paginas">📄 Páginas (NEXT)</button>
+  </div>
+
+  <div class="caixa" id="caixaVoz">
+    <label class="check"><input type="checkbox" id="voz" checked>
+      <span>Mudar de página com a voz: <b>NEXT</b> (ou <b>BACK</b> para voltar)</span></label>
+    <button type="button" id="testarVoz">🎤 Testar a voz</button>
+    <div id="ouvido">Carrega em "Testar a voz" e diz NEXT.</div>
+  </div>
+
+  <video id="preview" autoplay muted playsinline></video>
+  <div class="lados">
+    <button type="button" data-lado="user">🤳 Câmara da frente</button>
+    <button type="button" data-lado="environment">📷 Câmara de trás</button>
+  </div>
+  <div id="erro" hidden></div>
+
+  <label id="caixaVel">Velocidade <span><span class="valor" id="velV"></span></span>
+    <input type="range" id="vel" min="1" max="15" value="4"></label>
+  <label>Tamanho da letra <span><span class="valor" id="fonteV"></span></span>
+    <input type="range" id="fonte" min="18" max="64" value="30"></label>
+
+  <label class="check"><input type="checkbox" id="gravar" checked> Gravar vídeo</label>
+  <label class="check"><input type="checkbox" id="contar" checked> Contagem de 3 segundos</label>
+  <label class="check"><input type="checkbox" id="espCam" checked> Ver-me como num espelho</label>
+
+  <button id="iniciar">● Começar</button>
+  <div id="resultado" hidden></div>
+
+  <div class="dicas">
+    <b>Durante a gravação:</b> toca no ecrã para passar à página seguinte
+    (no modo a rolar, tocar pausa o texto). Toca no lado esquerdo do ecrã para voltar atrás.
+    O botão ■ termina, e depois aparece o botão para guardar o vídeo nas Fotos.<br>
+    <b>Dica:</b> no Safari, carrega em Partilhar → "Adicionar ao ecrã principal" para teres um ícone como uma app.
+  </div>
+</section>
+
+<section id="palco" hidden>
+  <video id="cam" autoplay muted playsinline></video>
+  <div id="sombra"></div>
+  <div id="janela"><div id="rolo"></div></div>
+  <div id="topo"><span id="rec" class="off">00:00</span><span id="vozEstado" hidden></span><span id="pagina" hidden></span></div>
+  <div id="contagem" hidden></div>
+  <div id="barra">
+    <button id="bAtras" title="Página anterior">◀</button>
+    <button id="bPausa" title="Pausa">⏯</button>
+    <button id="bParar" class="parar">■ Terminar</button>
+    <button id="bFrente" title="Página seguinte">▶</button>
+  </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const CHAVE = 'teleprompter-iphone-v1';
+const campos = ['texto', 'modo', 'lado', 'vel', 'fonte', 'voz', 'gravar', 'contar', 'espCam'];
+const estado = { modo: 'paginas', lado: 'user' };   // modo e lado não são campos de formulário
+
+let stream = null, gravador = null, pedacos = [], mime = '', videoFinal = null;
+let ativo = false, pausa = false, pos = 0, ultimo = 0, inicioRec = 0, relogio = null, wakeLock = null;
+let pagina = 0, totalPag = 1, passoPag = 0, linhaPx = 0;
+
+/* ---------- preferências ---------- */
+function guardar() {
+  const d = { modo: estado.modo, lado: estado.lado };
+  for (const c of campos) { const el = $(c); if (el) d[c] = el.type === 'checkbox' ? el.checked : el.value; }
+  try { localStorage.setItem(CHAVE, JSON.stringify(d)); } catch {}
+}
+function carregar() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CHAVE) || '{}');
+    if (d.modo) estado.modo = d.modo;
+    if (d.lado) estado.lado = d.lado;
+    for (const c of campos) { const el = $(c); if (!el || d[c] === undefined) continue;
+      if (el.type === 'checkbox') el.checked = d[c]; else el.value = d[c]; }
+  } catch {}
+}
+const emPaginas = () => estado.modo === 'paginas';
+
+function aplicar() {
+  document.documentElement.style.setProperty('--fonte', $('fonte').value + 'px');
+  $('velV').textContent = $('vel').value;
+  $('fonteV').textContent = $('fonte').value + ' px';
+  document.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('ativo', b.dataset.modo === estado.modo));
+  document.querySelectorAll('[data-lado]').forEach(b => b.classList.toggle('ativo', b.dataset.lado === estado.lado));
+  $('caixaVoz').hidden = !emPaginas();
+  $('caixaVel').hidden = emPaginas();
+  const espelho = $('espCam').checked && estado.lado === 'user';
+  $('preview').classList.toggle('normal', !espelho);
+  $('cam').classList.toggle('normal', !espelho);
+  const n = $('texto').value.trim().split(/\s+/).filter(Boolean).length;
+  const min = n / 130;
+  $('contador').textContent = `${n} palavras · cerca de ${min < 1 ? Math.round(min * 60) + ' s' : Math.round(min) + ' min'} de leitura`;
+}
+
+/* ---------- câmara ---------- */
+function erro(msg) { $('erro').textContent = msg; $('erro').hidden = !msg; }
+async function abrirCamara() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    erro('Este navegador não deixa usar a câmara aqui. Abre a página no Safari, com um endereço https://.');
+    return false;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: estado.lado, width: { ideal: 1080 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } },
+      audio: true
+    });
+    $('preview').srcObject = stream; $('cam').srcObject = stream;
+    erro(''); return true;
+  } catch (e) {
+    erro(e.name === 'NotAllowedError'
+      ? 'Não deste acesso à câmara/microfone. Vai a Definições → Safari → Câmara e Microfone e escolhe "Perguntar" ou "Permitir", e recarrega a página.'
+      : 'Não consegui abrir a câmara: ' + e.message);
+    return false;
+  }
+}
+
+/* ---------- texto e páginas ---------- */
+const escapar = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function montarTexto() {
+  $('rolo').innerHTML = $('texto').value.trim().split(/\n\s*\n/)
+    .map(p => '<p>' + escapar(p.trim()).replace(/\n/g, '<br>') + '</p>').join('');
+}
+function conteudoPx() { return $('rolo').scrollHeight - window.innerHeight - linhaPx; }
+function preparar() {
+  linhaPx = $('fonte').value * 1.45;
+  const topo = $('janela').getBoundingClientRect().top;
+  const livre = window.innerHeight - topo - 100;            // deixa espaço para os botões de baixo
+  const linhas = Math.max(2, Math.floor(Math.min(livre, window.innerHeight * 0.62) / linhaPx));
+  $('janela').style.height = (linhas * linhaPx) + 'px';
+  passoPag = (linhas - 1) * linhaPx;                         // a última linha passa a ser a primeira
+  totalPag = Math.max(1, 1 + Math.ceil(Math.max(0, conteudoPx() - linhas * linhaPx) / passoPag));
+  if (emPaginas()) irPagina(pagina);
+}
+function desenhar() { $('rolo').style.transform = `translateY(${-pos}px)`; }
+function irPagina(n) {
+  pagina = Math.min(Math.max(0, n), totalPag - 1);
+  pos = pagina * passoPag; desenhar();
+  $('pagina').hidden = false; $('pagina').textContent = `Página ${pagina + 1} de ${totalPag}`;
+}
+function avancar(d) {
+  if (emPaginas()) irPagina(pagina + d);
+  else { pos = Math.min(Math.max(0, pos + d * linhaPx * 2), Math.max(0, conteudoPx())); desenhar(); }
+}
+function definirPausa(v) { pausa = v; $('pagina').hidden = !v; if (v) $('pagina').textContent = 'PAUSA'; }
+function passo(agora) {
+  if (!ativo) return;
+  const dt = Math.min(0.1, (agora - ultimo) / 1000); ultimo = agora;
+  if (!emPaginas() && !pausa) {
+    pos += $('vel').value * 10 * dt;
+    const max = Math.max(0, conteudoPx());
+    if (pos >= max) { pos = max; definirPausa(true); }
+    desenhar();
+  }
+  requestAnimationFrame(passo);
+}
+
+/* ---------- gravação ---------- */
+function formato() {
+  const op = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  return op.find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+function comecarGravacao() {
+  if (!window.MediaRecorder) { erro('Este iPhone não consegue gravar aqui (é preciso iOS 14.3 ou mais recente).'); return; }
+  mime = formato(); pedacos = [];
+  gravador = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8000000 } : undefined);
+  gravador.ondataavailable = e => { if (e.data && e.data.size) pedacos.push(e.data); };
+  gravador.onstop = e => prepararVideo(e.target.mimeType || mime || 'video/mp4');
+  gravador.start(1000);
+  inicioRec = Date.now(); $('rec').classList.remove('off');
+  relogio = setInterval(() => {
+    const s = Math.floor((Date.now() - inicioRec) / 1000);
+    $('rec').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+  }, 250);
+}
+function prepararVideo(tipo) {
+  const ext = tipo.includes('mp4') ? 'mp4' : 'webm';
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  const nome = `teleprompter-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}.${ext}`;
+  videoFinal = new File([new Blob(pedacos, { type: tipo })], nome, { type: tipo.split(';')[0] });
+  const mb = (videoFinal.size / 1048576).toFixed(1);
+  const r = $('resultado');
+  r.innerHTML = `<div>✔ Vídeo pronto: ${escapar(nome)} (${mb} MB)</div>
+    <button type="button" id="bGuardar">💾 Guardar o vídeo</button>
+    <div style="font-size:13px;color:#bbf7d0">Na janela que abre, escolhe <b>"Guardar vídeo"</b> para ir para as Fotos.</div>`;
+  r.hidden = false;
+  $('bGuardar').onclick = guardarVideo;
+  r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+async function guardarVideo() {
+  if (!videoFinal) return;
+  if (navigator.canShare && navigator.canShare({ files: [videoFinal] })) {
+    try { await navigator.share({ files: [videoFinal] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(videoFinal); a.download = videoFinal.name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- voz: NEXT / BACK ---------- */
+const ERROS_VOZ = {
+  'not-allowed': 'O iPhone não deixou usar o reconhecimento de voz. Vai a Definições → Safari → Microfone e permite, e confirma que o Ditado está ligado (Definições → Geral → Teclado → Ativar Ditado).',
+  'service-not-allowed': 'O reconhecimento de voz está desligado. Liga o Ditado em Definições → Geral → Teclado → Ativar Ditado.',
+  'network': 'O reconhecimento de voz precisa de internet.',
+  'audio-capture': 'O microfone está ocupado ou não foi encontrado.'
+};
+function criarReconhecedor(ao) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { ao.erro('Este navegador não tem reconhecimento de voz. Usa o Safari atualizado.'); return null; }
+  const r = new SR();
+  r.lang = 'en-US'; r.continuous = true; r.interimResults = true;
+  let contados = {}, vivo = true, reinicios = 0;
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript.toLowerCase();
+      ao.ouvir(t);
+      const nN = (t.match(/\b(next|nexed|necks|nex|nekst|nest|nexus)\b/g) || []).length;
+      const nB = (t.match(/\b(back|bac|bak)\b/g) || []).length;
+      const c = contados[i] || (contados[i] = { n: 0, b: 0 });
+      if (nN > c.n) { c.n = nN; ao.comando(1, 'NEXT'); }
+      if (nB > c.b) { c.b = nB; ao.comando(-1, 'BACK'); }
+    }
+  };
+  r.onerror = e => {
+    if (e.error === 'no-speech' || e.error === 'aborted') return;
+    vivo = false; ao.erro(ERROS_VOZ[e.error] || 'Erro na voz: ' + e.error);
+  };
+  r.onend = () => {                       // o iPhone desliga o reconhecimento de vez em quando: voltar a ligar
+    if (!vivo || ++reinicios > 200) return;
+    contados = {};
+    setTimeout(() => { if (vivo) try { r.start(); } catch {} }, 200);
+  };
+  r.parar = () => { vivo = false; try { r.abort(); } catch {} };
+  try { r.start(); } catch (err) { ao.erro('Não consegui ligar a voz: ' + err.message); return null; }
+  return r;
+}
+let teste = null, reconhecedor = null, ultimoCmd = 0;
+function pararTeste() { if (teste) teste.parar(); teste = null; $('testarVoz').classList.remove('aOuvir'); $('testarVoz').textContent = '🎤 Testar a voz'; }
+$('testarVoz').onclick = () => {
+  if (teste) return pararTeste();
+  const o = $('ouvido'); o.className = ''; o.textContent = 'A ouvir… diz NEXT.';
+  teste = criarReconhecedor({
+    ouvir: t => { if (!o.classList.contains('ok')) o.textContent = 'Ouvi: "' + t + '"'; },
+    comando: (d, nome) => { o.className = 'ok'; o.textContent = '✔ Percebi ' + nome + '! A voz está a funcionar.'; setTimeout(() => o.className = '', 2500); },
+    erro: msg => { o.className = 'mau'; o.textContent = msg; pararTeste(); }
+  });
+  if (teste) { $('testarVoz').classList.add('aOuvir'); $('testarVoz').textContent = '⏹ Parar o teste'; }
+};
+function estadoVoz(txt, cor) { const v = $('vozEstado'); v.hidden = !txt; v.textContent = txt; v.style.background = cor || ''; }
+function ligarVoz() {
+  pararTeste();
+  reconhecedor = criarReconhecedor({
+    ouvir: () => {},
+    comando: (d, nome) => {
+      if (Date.now() - ultimoCmd < 1200) return;
+      ultimoCmd = Date.now(); irPagina(pagina + d);
+      estadoVoz('🎤 ' + nome + ' ✔', '#15803d');
+      setTimeout(() => { if (reconhecedor) estadoVoz('🎤 diz NEXT'); }, 900);
+    },
+    erro: msg => { reconhecedor = null; estadoVoz('🎤 voz desligada', '#b91c1c'); erro(msg); }
+  });
+  if (reconhecedor) estadoVoz('🎤 diz NEXT');
+}
+function desligarVoz() { if (reconhecedor) reconhecedor.parar(); reconhecedor = null; estadoVoz(''); }
+
+/* ---------- começar / terminar ---------- */
+async function comecar() {
+  if (!$('texto').value.trim()) { erro('Primeiro cola o texto.'); $('texto').focus(); return; }
+  if (!stream && !(await abrirCamara())) return;
+  guardar(); aplicar(); montarTexto();
+  $('resultado').hidden = true; videoFinal = null;
+  $('setup').hidden = true; $('palco').hidden = false;
+  $('palco').classList.toggle('rolar', !emPaginas());
+  $('bPausa').hidden = emPaginas();
+  window.scrollTo(0, 0);
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  pos = 0; pagina = 0; pausa = false; $('pagina').hidden = true;
+  $('rec').textContent = '00:00'; $('rec').classList.add('off');
+  ativo = true;
+  preparar(); desenhar();
+  if ($('contar').checked) {
+    const c = $('contagem'); c.hidden = false;
+    for (let i = 3; i > 0 && ativo; i--) { c.textContent = i; await new Promise(r => setTimeout(r, 1000)); }
+    c.hidden = true;
+    if (!ativo) return;
+  }
+  if ($('gravar').checked) comecarGravacao();
+  if (emPaginas() && $('voz').checked) ligarVoz();
+  ultimo = performance.now(); requestAnimationFrame(passo);
+}
+function terminar() {
+  if (!ativo) return;
+  ativo = false;
+  desligarVoz(); clearInterval(relogio);
+  if (gravador && gravador.state !== 'inactive') gravador.stop();
+  gravador = null;
+  try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
+  $('contagem').hidden = true; $('palco').hidden = true; $('setup').hidden = false;
+}
+
+/* ---------- eventos ---------- */
+document.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { estado.modo = b.dataset.modo; aplicar(); guardar(); });
+document.querySelectorAll('[data-lado]').forEach(b => b.onclick = async () => {
+  estado.lado = b.dataset.lado; aplicar(); guardar(); await abrirCamara();
+});
+for (const c of campos) { const el = $(c); if (el) el.addEventListener('input', () => { aplicar(); guardar(); }); }
+$('iniciar').onclick = comecar;
+$('bParar').onclick = terminar;
+$('bPausa').onclick = () => definirPausa(!pausa);
+$('bAtras').onclick = () => avancar(-1);
+$('bFrente').onclick = () => avancar(1);
+$('palco').addEventListener('click', e => {
+  if (!ativo || $('barra').contains(e.target)) return;
+  const esquerda = e.clientX < window.innerWidth * 0.25;
+  if (emPaginas() || esquerda) avancar(esquerda ? -1 : 1);
+  else definirPausa(!pausa);
+});
+window.addEventListener('resize', () => { if (ativo) preparar(); });
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && ativo && !wakeLock) {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+});
+
+/* ---------- arranque ---------- */
+carregar(); aplicar();
+if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+  erro('Atenção: esta página tem de ser aberta por um endereço https:// para a câmara funcionar no iPhone.');
+} else {
+  abrirCamara();
+}
+}
+</script>
+</body>
+</html>
