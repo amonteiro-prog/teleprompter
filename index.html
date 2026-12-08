@@ -10,14 +10,15 @@
 <meta name="theme-color" content="#111111">
 <title>Teleprompter</title>
 <style>
-  :root { --fonte: 30px; --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
+  :root { --fonte: 30px; --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+    --se: env(safe-area-inset-left, 0px); --sd: env(safe-area-inset-right, 0px); }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: #111; color: #eee; font-family: -apple-system, system-ui, sans-serif; }
   body { overscroll-behavior: none; }
   button { font: inherit; cursor: pointer; }
 
   /* ---------- preparação ---------- */
-  #setup { padding: calc(var(--st) + 14px) 16px calc(var(--sb) + 24px); display: flex; flex-direction: column; gap: 14px;
+  #setup { padding: calc(var(--st) + 14px) calc(var(--sd) + 16px) calc(var(--sb) + 24px) calc(var(--se) + 16px); display: flex; flex-direction: column; gap: 14px;
     max-width: 560px; margin: 0 auto; }
   h1 { margin: 0; font-size: 24px; }
   #texto { width: 100%; height: 32vh; background: #1c1c1c; color: #eee; border: 1px solid #333;
@@ -39,7 +40,7 @@
   label.check input { width: 22px; height: 22px; flex: none; }
   input[type=range] { width: 100%; height: 28px; }
   .valor { float: right; color: #eee; }
-  #preview { width: 120px; aspect-ratio: 9/16; object-fit: cover; border-radius: 12px; background: #000;
+  #preview { width: 120px; aspect-ratio: 9/16; max-height: 40vh; object-fit: cover; border-radius: 12px; background: #000;
     transform: scaleX(-1); align-self: center; }
   #preview.normal, #cam.normal { transform: none; }
   #iniciar { background: #dc2626; color: #fff; border: 0; border-radius: 14px; padding: 16px;
@@ -58,10 +59,10 @@
   #janela { position: absolute; left: 0; right: 0; top: calc(var(--st) + 44px); overflow: hidden; }
   #palco.rolar #janela { -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent);
                                  mask-image: linear-gradient(to bottom, #000 80%, transparent); }
-  #rolo { padding: 0 18px 100vh; font-size: var(--fonte); line-height: 1.45; font-weight: 600;
+  #rolo { padding: 0 calc(var(--sd) + 18px) 100vh calc(var(--se) + 18px); max-width: 1100px; margin: 0 auto; font-size: var(--fonte); line-height: 1.45; font-weight: 600;
     text-shadow: 0 2px 6px rgba(0,0,0,.9); will-change: transform; }
   #rolo p { margin: 0 0 1.45em; }
-  #topo { position: absolute; top: calc(var(--st) + 8px); left: 10px; right: 10px; display: flex;
+  #topo { position: absolute; top: calc(var(--st) + 8px); left: calc(var(--se) + 10px); right: calc(var(--sd) + 10px); display: flex;
     justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; pointer-events: none; }
   #topo span { background: rgba(20,20,20,.75); padding: 4px 9px; border-radius: 8px; }
   #rec { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -73,8 +74,17 @@
   #barra button { background: rgba(40,40,40,.85); color: #fff; border: 0; border-radius: 999px;
     min-width: 60px; height: 52px; padding: 0 16px; font-size: 18px; }
   #barra button.parar { background: #dc2626; }
+  /* ecrã limpo durante a gravação: só o texto; tocar sem largar durante 1 s mostra os botões */
+  #topo, #barra { transition: opacity .25s; }
+  #palco.limpo #topo, #palco.limpo #barra { opacity: 0; pointer-events: none; }
+  #palco { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #contagem { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     font-size: 40vw; font-weight: 700; text-shadow: 0 0 40px #000; pointer-events: none; }
+  @media (orientation: landscape) {
+    #rolo { padding-left: calc(var(--se) + 36px); padding-right: calc(var(--sd) + 36px); }
+    #barra { bottom: calc(var(--sb) + 8px); }
+    #barra button { height: 44px; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -109,6 +119,7 @@
     <button type="button" data-lado="user">🤳 Câmara da frente</button>
     <button type="button" data-lado="environment">📷 Câmara de trás</button>
   </div>
+  <div id="formato" class="dicas" style="color:#ddd"></div>
   <div id="erro" hidden></div>
 
   <label id="caixaVel">Velocidade <span><span class="valor" id="velV"></span></span>
@@ -126,6 +137,8 @@
   <div class="dicas">
     <b>Durante a gravação:</b> toca no ecrã para passar à página seguinte
     (no modo a rolar, tocar pausa o texto). Toca no lado esquerdo do ecrã para voltar atrás.
+    Durante a gravação o ecrã mostra só o texto: para ver os botões (■ Terminar, ◀ ▶),
+    toca no ecrã sem largar durante 1 segundo.
     O botão ■ termina, e depois aparece o botão para guardar o vídeo nas Fotos.
     Também funciona com um comando Bluetooth (passador de slides ou pedal).<br>
     <b>Dica:</b> no Safari, carrega em Partilhar → "Adicionar ao ecrã principal" para teres um ícone como uma app.
@@ -193,16 +206,28 @@ function aplicar() {
 
 /* ---------- câmara ---------- */
 function erro(msg) { $('erro').textContent = msg; $('erro').hidden = !msg; }
+const deitado = () => window.innerWidth > window.innerHeight;
+let camDeitada = null;          // orientação com que a câmara foi aberta
+function mostrarFormato() {
+  $('formato').textContent = deitado()
+    ? '🎬 O vídeo vai ser gravado na HORIZONTAL (16:9).'
+    : '🎬 O vídeo vai ser gravado na VERTICAL (9:16). Para gravar na horizontal, deita o iPhone antes de carregar em Começar. Se o ecrã não rodar, desliga o bloqueio de rotação no Centro de Controlo.';
+  $('preview').style.aspectRatio = deitado() ? '16/9' : '9/16';
+  $('preview').style.width = deitado() ? '240px' : '120px';
+}
 async function abrirCamara() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
+  camDeitada = deitado();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     erro('Este navegador não deixa usar a câmara aqui. Abre a página no Safari, com um endereço https://.');
     return false;
   }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: estado.lado, width: { ideal: 1080 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } },
+      video: { facingMode: estado.lado, frameRate: { ideal: 30 },
+               width: { ideal: deitado() ? 1920 : 1080 }, height: { ideal: deitado() ? 1080 : 1920 },
+               aspectRatio: { ideal: deitado() ? 16 / 9 : 9 / 16 } },
       audio: true
     });
     $('preview').srcObject = stream; $('cam').srcObject = stream;
@@ -385,7 +410,8 @@ function desligarVoz() { if (reconhecedor) reconhecedor.parar(); reconhecedor = 
 /* ---------- começar / terminar ---------- */
 async function comecar() {
   if (!$('texto').value.trim()) { erro('Primeiro cola o texto.'); $('texto').focus(); return; }
-  if (!stream && !(await abrirCamara())) return;
+  // se o iPhone foi rodado desde que a câmara abriu, abrir outra vez na orientação certa
+  if ((!stream || camDeitada !== deitado()) && !(await abrirCamara())) return;
   guardar(); aplicar(); montarTexto();
   $('resultado').hidden = true; videoFinal = null;
   $('setup').hidden = true; $('palco').hidden = false;
@@ -396,6 +422,7 @@ async function comecar() {
   pos = 0; pagina = 0; pausa = false; $('pagina').hidden = true;
   $('rec').textContent = '00:00'; $('rec').classList.add('off');
   ativo = true;
+  $('palco').classList.add('limpo');
   preparar(); desenhar();
   if ($('contar').checked) {
     const c = $('contagem'); c.hidden = false;
@@ -428,13 +455,34 @@ $('bParar').onclick = terminar;
 $('bPausa').onclick = () => definirPausa(!pausa);
 $('bAtras').onclick = () => avancar(-1);
 $('bFrente').onclick = () => avancar(1);
+let toqueLongo = null, foiLongo = false, esconder = null;
+function mostrarControlos() {
+  $('palco').classList.remove('limpo');
+  clearTimeout(esconder);
+  esconder = setTimeout(() => { if (ativo) $('palco').classList.add('limpo'); }, 4000);
+}
+$('palco').addEventListener('pointerdown', e => {
+  if ($('barra').contains(e.target)) { mostrarControlos(); return; }
+  foiLongo = false;
+  toqueLongo = setTimeout(() => { foiLongo = true; mostrarControlos(); }, 800);
+});
+['pointerup', 'pointercancel', 'pointermove'].forEach(ev =>
+  $('palco').addEventListener(ev, e => { if (ev !== 'pointermove' || Math.abs(e.movementY) > 8) clearTimeout(toqueLongo); }));
+$('palco').addEventListener('contextmenu', e => e.preventDefault());
 $('palco').addEventListener('click', e => {
+  if (foiLongo) { foiLongo = false; return; }      // o toque longo só mostra os botões
   if (!ativo || $('barra').contains(e.target)) return;
   const esquerda = e.clientX < window.innerWidth * 0.25;
   if (emPaginas() || esquerda) avancar(esquerda ? -1 : 1);
   else definirPausa(!pausa);
 });
-window.addEventListener('resize', () => { if (ativo) preparar(); });
+let rodar = null;
+window.addEventListener('resize', () => {
+  if (ativo) return preparar();
+  mostrarFormato();
+  clearTimeout(rodar);   // na preparação, reabrir a câmara quando o iPhone roda
+  rodar = setTimeout(() => { if (!ativo && !teste && stream && camDeitada !== deitado()) abrirCamara(); }, 600);
+});
 // Comando Bluetooth (passador de slides, pedal ou teclado): avança e recua as páginas
 document.addEventListener('keydown', e => {
   if (!ativo) return;
@@ -451,7 +499,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 /* ---------- arranque ---------- */
-carregar(); aplicar();
+carregar(); aplicar(); mostrarFormato();
 if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
   erro('Atenção: esta página tem de ser aberta por um endereço https:// para a câmara funcionar no iPhone.');
 } else {
