@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Teleprompter">
 <meta name="theme-color" content="#111111">
 <title>Teleprompter</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" type="image/png" href="icone-192.png">
 <style>
   :root { --fonte: 30px; --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
     --se: env(safe-area-inset-left, 0px); --sd: env(safe-area-inset-right, 0px); }
@@ -120,6 +123,7 @@
     <button type="button" data-lado="environment">📷 Câmara de trás</button>
   </div>
   <div id="formato" class="dicas" style="color:#ddd"></div>
+  <div id="rede" class="dicas" style="color:#fbbf24" hidden></div>
   <div id="erro" hidden></div>
 
   <label id="caixaVel">Velocidade <span><span class="valor" id="velV"></span></span>
@@ -555,6 +559,18 @@ document.addEventListener('visibilitychange', async () => {
 
 /* ---------- arranque ---------- */
 carregar(); aplicar(); mostrarFormato();
+// guardar a app no iPhone para funcionar sem internet
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+function estadoRede() {
+  $('rede').textContent = navigator.onLine
+    ? ''
+    : '📴 Sem internet: o teleprompter e a gravação funcionam. A voz (NEXT) pode não funcionar; usa o toque no ecrã.';
+  $('rede').hidden = navigator.onLine;
+}
+window.addEventListener('online', estadoRede); window.addEventListener('offline', estadoRede);
+estadoRede();
 if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
   erro('Atenção: esta página tem de ser aberta por um endereço https:// para a câmara funcionar no iPhone.');
 } else {
